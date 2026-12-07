@@ -27,7 +27,7 @@
     "fumadocs-mdx": "~14.2.14",
     "fumadocs-ui": "16.5.4",
     "lucide-react": "^0.563.0",
-    "next": "^16.4.3",
+    "next": "^16.5.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-force-graph-2d": "^1.29.1",
@@ -41,7 +41,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@next/bundle-analyzer": "^16.4.3",
+    "@next/bundle-analyzer": "^16.5.0",
     "@tailwindcss/postcss": "^4.1.18",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
