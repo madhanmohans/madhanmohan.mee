@@ -1,11 +1,10 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { source } from '@/lib/source';
 import { slugify } from '@/lib/slugify';
 import type { Graph } from '@/components/graph/types';
-import type { Page } from 'fumadocs-core/source';
+import type { InferPageType } from 'fumadocs-core/source';
 
-const CONTENT_DIRECTORY = path.resolve(process.cwd(), 'content/docs');
+type Page = InferPageType<typeof source>;
+
 const HOVER_PREVIEW_LENGTH = 800;
 
 function normalizeSlug(slug: string): string {
@@ -37,20 +36,27 @@ function resolveWikilinkReference(
   );
 }
 
-function stripFrontmatter(markdown: string): string {
+// The processed markdown is exported when the collection is compiled, so
+// previews come from memory instead of 400+ file reads per graph request.
+// Drop the artifacts that processing adds: heading anchors, <mark> tags, and
+// hard-break markers.
+function toHoverPreview(markdown: string): string {
   return markdown
-    .replace(/^---[\s\S]*?---\n?/, '')
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/^(#{1,6}\s+.*?)\s*\[#[^\]]*\]\s*$/, '$1')
+        .replace(/<\/?mark>/g, '')
+        .replace(/\\$/, ''),
+    )
+    .join('\n')
     .trim()
     .slice(0, HOVER_PREVIEW_LENGTH);
 }
 
 async function readHoverPreviewContent(page: Page): Promise<string> {
   try {
-    const raw = await readFile(
-      path.resolve(CONTENT_DIRECTORY, page.path),
-      'utf-8',
-    );
-    return stripFrontmatter(raw);
+    return toHoverPreview(await page.data.getText('processed'));
   } catch {
     return page.data.description ?? '';
   }
@@ -59,15 +65,16 @@ async function readHoverPreviewContent(page: Page): Promise<string> {
 export async function buildGraph(): Promise<Graph> {
   const pages = source.getPages();
   const slugToUrlLookupMap = buildSlugToUrlLookupMap(pages);
+  const previews = await Promise.all(pages.map(readHoverPreviewContent));
   const graph: Graph = { links: [], nodes: [] };
 
-  for (const page of pages) {
+  for (const [index, page] of pages.entries()) {
     graph.nodes.push({
       id: page.url,
       url: page.url,
       text: page.data.title ?? page.slugs.at(-1) ?? '',
       description: page.data.description,
-      content: await readHoverPreviewContent(page),
+      content: previews[index],
     });
 
     const { extractedReferences = [] } = page.data;

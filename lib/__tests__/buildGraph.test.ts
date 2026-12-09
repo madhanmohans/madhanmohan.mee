@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockGetPages = vi.fn();
-const mockReadFile = vi.fn();
+const mockGetText = vi.fn();
 
 vi.mock('@/lib/source', () => ({
   source: {
@@ -9,24 +9,13 @@ vi.mock('@/lib/source', () => ({
   },
 }));
 
-vi.mock('node:fs/promises', () => ({
-  readFile: mockReadFile,
-  default: {
-    readFile: mockReadFile,
-  },
-}));
+function pageData(data: Record<string, unknown> = {}) {
+  return { getText: mockGetText, ...data };
+}
 
 describe('buildGraph', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubGlobal('process', {
-      ...process,
-      cwd: () => '/root',
-    });
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   it('builds a graph from pages with wikilinks', async () => {
@@ -35,25 +24,25 @@ describe('buildGraph', () => {
         url: '/note/page-a',
         slugs: ['page-a'],
         path: 'page-a.md',
-        data: {
+        data: pageData({
           title: 'Page A',
           description: 'Desc A',
           extractedReferences: [{ href: 'page-b' }],
-        },
+        }),
       },
       {
         url: '/note/page-b',
         slugs: ['page-b'],
         path: 'page-b.md',
-        data: {
+        data: pageData({
           title: 'Page B',
           description: 'Desc B',
           extractedReferences: [],
-        },
+        }),
       },
     ]);
 
-    mockReadFile.mockResolvedValue('---\ntitle: Page A\n---\n\nContent.');
+    mockGetText.mockResolvedValue('Content.');
 
     const { buildGraph } = await import('@/lib/buildGraph');
     const graph = await buildGraph();
@@ -70,11 +59,11 @@ describe('buildGraph', () => {
         url: '/note/solo',
         slugs: ['solo'],
         path: 'solo.md',
-        data: { title: 'Solo', description: 'Just one' },
+        data: pageData({ title: 'Solo', description: 'Just one' }),
       },
     ]);
 
-    mockReadFile.mockResolvedValue('Just some content');
+    mockGetText.mockResolvedValue('Just some content');
 
     const { buildGraph } = await import('@/lib/buildGraph');
     const graph = await buildGraph();
@@ -89,15 +78,15 @@ describe('buildGraph', () => {
         url: '/note/source',
         slugs: ['source'],
         path: 'source.md',
-        data: {
+        data: pageData({
           title: 'Source',
           extractedReferences: [{ href: 'nonexistent' }],
           description: 'Fallback',
-        },
+        }),
       },
     ]);
 
-    mockReadFile.mockResolvedValue('Content');
+    mockGetText.mockResolvedValue('Content');
 
     const { buildGraph } = await import('@/lib/buildGraph');
     const graph = await buildGraph();
@@ -106,20 +95,20 @@ describe('buildGraph', () => {
     expect(graph.links).toHaveLength(0);
   });
 
-  it('uses description as fallback when file read fails', async () => {
+  it('uses description as fallback when processed markdown fails', async () => {
     mockGetPages.mockReturnValue([
       {
         url: '/note/error',
         slugs: ['error'],
         path: 'nonexistent.md',
-        data: {
+        data: pageData({
           title: 'Error Page',
           description: 'Fallback desc',
-        },
+        }),
       },
     ]);
 
-    mockReadFile.mockRejectedValue(new Error('Not found'));
+    mockGetText.mockRejectedValue(new Error('Not found'));
 
     const { buildGraph } = await import('@/lib/buildGraph');
     const graph = await buildGraph();
@@ -134,29 +123,29 @@ describe('buildGraph', () => {
         url: '/note/source',
         slugs: ['source'],
         path: 'source.md',
-        data: {
+        data: pageData({
           title: 'Source',
           extractedReferences: [
             { href: './target.md' },
             { href: 'nested/deep.mdx' },
             { href: 'Deep' },
           ],
-        },
+        }),
       },
       {
         url: '/note/target',
         slugs: ['target'],
         path: 'target.md',
-        data: { title: 'T' },
+        data: pageData({ title: 'T' }),
       },
       {
         url: '/note/nested/deep',
         slugs: ['nested', 'deep'],
         path: 'nested/deep.md',
-        data: { title: 'D' },
+        data: pageData({ title: 'D' }),
       },
     ]);
-    mockReadFile.mockResolvedValue('');
+    mockGetText.mockResolvedValue('');
 
     const { buildGraph } = await import('@/lib/buildGraph');
     const graph = await buildGraph();
@@ -174,11 +163,16 @@ describe('buildGraph', () => {
         url: '/note/untitled',
         slugs: ['untitled'],
         path: 'untitled.md',
-        data: {},
+        data: pageData(),
       },
-      { url: '/note', slugs: [], path: 'index.md', data: {} },
+      {
+        url: '/note',
+        slugs: [],
+        path: 'index.md',
+        data: pageData(),
+      },
     ]);
-    mockReadFile.mockRejectedValue(new Error('ENOENT'));
+    mockGetText.mockRejectedValue(new Error('ENOENT'));
 
     const { buildGraph } = await import('@/lib/buildGraph');
     const graph = await buildGraph();
@@ -193,15 +187,34 @@ describe('buildGraph', () => {
         url: '/note/long',
         slugs: ['long'],
         path: 'long.md',
-        data: { title: 'L' },
+        data: pageData({ title: 'L' }),
       },
     ]);
-    mockReadFile.mockResolvedValue('x'.repeat(2000));
+    mockGetText.mockResolvedValue('x'.repeat(2000));
 
     const { buildGraph } = await import('@/lib/buildGraph');
     const graph = await buildGraph();
 
     expect(graph.nodes[0].content).toHaveLength(800);
+  });
+
+  it('removes processing artifacts from hover previews', async () => {
+    mockGetPages.mockReturnValue([
+      {
+        url: '/note/artifacts',
+        slugs: ['artifacts'],
+        path: 'artifacts.md',
+        data: pageData({ title: 'A' }),
+      },
+    ]);
+    mockGetText.mockResolvedValue(
+      '## Section [#section]\n\nSome <mark>highlighted</mark> text\\\n',
+    );
+
+    const { buildGraph } = await import('@/lib/buildGraph');
+    const graph = await buildGraph();
+
+    expect(graph.nodes[0].content).toBe('## Section\n\nSome highlighted text');
   });
 
   it('normalizes slugs correctly', () => {
